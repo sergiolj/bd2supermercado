@@ -7,7 +7,7 @@
 -- Os comandos terminam em ;; como os demais scripts do projeto (o psql aceita o ; extra).
 --
 -- Duas consultas por operacao (secoes 1 a 5), mais CUBE e GROUPING SETS (secao 6) e o comparativo de desempenho
--- (secao 7). Nas consultas com ROLLUP/CUBE, GROUPING() diz qual linha e subtotal: o NULL de um subtotal nao se
+-- (secao 7). A medicao repetida (mediana, escala) e automatizada em 04_benchmark.sql. Nas consultas com ROLLUP/CUBE, GROUPING() diz qual linha e subtotal: o NULL de um subtotal nao se
 -- confunde com um dado ausente.
 -- ============================================================================
 
