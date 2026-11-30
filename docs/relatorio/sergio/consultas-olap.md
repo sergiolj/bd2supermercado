@@ -17,8 +17,8 @@ O arquivo não entra no `spring.sql.init`: roda à mão, no psql ou no Adminer, 
 
 ## 2. O modelo consultado
 
-O fato `fato_venda` tem **uma linha por item vendido** em venda concluída: 12.467 linhas com o seed atual, de
-1.895 vendas entre outubro de 2024 e novembro de 2026. As medidas são `quantidade`, `preco_unitario`,
+O fato `fato_venda` tem **uma linha por item vendido** em venda concluída: [nº de linhas] linhas, de [nº de
+vendas] vendas concluídas entre [mês/ano inicial] e [mês/ano final] (a preencher com os dados finais do seed). As medidas são `quantidade`, `preco_unitario`,
 `valor_bruto`, `desconto` e `valor_liquido`.
 
 | Dimensão | Hierarquia usada nas consultas | Estrela | Floco |
@@ -61,8 +61,9 @@ rotula cada linha:
 | 7 | 0111 | Subtotal do ano |
 | 15 | 1111 | Total geral |
 
-Na consulta 1.1, a última linha (`Total geral`) traz 1.895 vendas e R$ 164.751,70, os mesmos números do sistema de
-vendas. É uma conferência rápida de que o ETL não perdeu nem duplicou nada.
+Na consulta 1.1, a última linha (`Total geral`) deve trazer o mesmo número de vendas concluídas e o mesmo
+faturamento do sistema de vendas ([nº de vendas] e R$ [total], a preencher). É uma conferência rápida de que o
+ETL não perdeu nem duplicou nada.
 
 O `CUBE (uf, categoria)` da consulta 6.1 gera os quatro agrupamentos possíveis (UF × categoria, só UF, só categoria
 e total). O `GROUPING SETS` da 6.2 gera só os dois pedidos (por loja e por dia da semana): equivale a dois
@@ -74,23 +75,23 @@ Todas as consultas originais rodam e devolvem resultados coerentes. Foram feitas
 
 | Consulta | Problema | Correção |
 |---|---|---|
-| 4.1 (Dice) | O filtro `IN ('Acougue', 'Hortifruti', 'Bebidas', 'Mercearia')` usava nomes que não existem no seed. Só "Bebidas" casava: o resultado tinha 16 linhas de uma categoria só | Filtro por prefixo (`ILIKE ANY`): Carnes, Produtos Frescos, Bebidas e Mercearia. Agora são 80 linhas de 5 categorias. O prefixo também resiste à padronização de nomes do ETL (o `INITCAP` grava "Carnes, Aves E Peixes") |
+| 4.1 (Dice) | O filtro `IN ('Acougue', 'Hortifruti', 'Bebidas', 'Mercearia')` usava nomes que não existem no seed. Só "Bebidas" casava: o resultado trazia uma categoria só | Filtro por prefixo (`ILIKE ANY`): Carnes, Produtos Frescos, Bebidas e Mercearia. Agora o resultado traz as 5 categorias pretendidas. O prefixo também resiste à padronização de nomes do ETL (o `INITCAP` grava "Carnes, Aves E Peixes") |
 | 5.1 (Pivot) | Somava trimestres de anos diferentes (as vendas vão de out/2024 a nov/2026) numa coluna chamada `total_anual` | Filtro `t.ano = 2025`, o único ano completo |
 | 1.1 e 1.2 (Roll-up) | Subtotais apareciam só como `NULL`, sem dizer de que nível eram | Coluna `nivel` com `GROUPING()` |
 | — | O plano pedia `ROLLUP/CUBE`; não havia `CUBE` | Consultas 6.1 (`CUBE`) e 6.2 (`GROUPING SETS`) |
 | 7.x (comparativo) | `EXPLAIN ANALYZE` sem `BUFFERS` e sem orientação de método | `EXPLAIN (ANALYZE, BUFFERS)` e o método no cabeçalho da seção |
 
-## 5. O que os dados mostram
+## 5. O que os dados mostram (a preencher)
 
-Os dados são sintéticos (gerados com IA), então os números ilustram as operações, não um supermercado real:
+> Preencher com os dados finais: seed definitivo (ver a proposta de padrões de compra em `docs/mineracao/`),
+> carregado no Docker do projeto (PostgreSQL 17). Os dados são sintéticos (gerados com IA), então os números
+> ilustram as operações, não um supermercado real.
 
-- **Lojas (slice em 2025).** A Pituba lidera com R$ 24,6 mil, 47% acima da Barra (R$ 16,8 mil), a outra loja de
-  Salvador. As três lojas fora de Salvador ficam entre R$ 12,1 mil e R$ 13,0 mil. O ticket médio varia pouco,
-  entre R$ 83 e R$ 92: a diferença de faturamento vem do **número de vendas**, não do valor de cada compra.
-- **Dia da semana (pivot 5.2).** Sexta e sábado são os maiores dias. Somados, os fins de semana são 32,3% do
-  faturamento, mas a média por dia com vendas é maior no fim de semana (R$ 267) do que nos dias úteis (R$ 229).
-- **Categorias (drill-down 2.1).** Mercearia e Grãos (14,1%), Carnes, Aves e Peixes (10,8%) e Bebidas (9,0%)
-  lideram.
-- **Sazonalidade (roll-up 1.1).** Em 2025, o 1º trimestre foi o maior (R$ 21,8 mil) e o 3º o menor (R$ 17,3 mil).
-- **Identificação do cliente (6.2).** 59,6% das vendas têm cliente identificado, próximo dos 60% definidos para o
-  seed. A participação muda por dia da semana: 55,9% do faturamento de segunda-feira contra 65,1% do de terça.
+| Achado | Consulta | Resultado |
+|---|---|---|
+| Ranking das lojas e ticket médio (ano completo) | 1.2 e slice por ano | [a preencher] |
+| Dias da semana de maior movimento; participação do fim de semana | 5.2 e 3.2 | [a preencher] |
+| Categorias líderes e participação no faturamento | 2.1 e 5.1 | [a preencher] |
+| Sazonalidade: trimestre maior e menor | 1.1 | [a preencher] |
+| Vendas com cliente identificado (o seed mira em ~60%) e variação por loja e por dia | 6.2 | [a preencher] |
+| Combinações UF × categoria que se destacam | 6.1 (CUBE) | [a preencher] |
