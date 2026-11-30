@@ -70,6 +70,10 @@ docker compose up -d
 docker exec grocery-pg psql -U postgres -d grocery -c "CALL etl.executar_carga(true);"
 ```
 
+Se o `CALL` falhar com `schema "etl" does not exist`, suba a aplicação uma vez (`./mvnw spring-boot:run`,
+espere o log "grocerystore no ar" e encerre com Ctrl+C) e repita o `CALL`. Na `main`, o perfil `seed` ainda não
+cria a estrutura do DW; a correção está na branch `feat/seed-padroes-mineracao`.
+
 **Passo 2. Instalar as funções do benchmark** (uma vez; cria o schema `bench`):
 
 ```bash
