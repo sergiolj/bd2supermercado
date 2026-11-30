@@ -10,9 +10,9 @@ ABNT (12 a 20 páginas no total), é montada a partir destes textos.
 | [introducao.md](sergio/introducao.md) | Introdução, adaptações ao enunciado | — | Rascunho |
 | [1b-oql-jpql.md](sergio/1b-oql-jpql.md) | OQL e JPQL; tradução para SQL no Hibernate | §3.1 item 1b | Pronto para revisão |
 | [2e-olap-oltp.md](sergio/2e-olap-oltp.md) | OLTP × OLAP, cubo, operações, ROLLUP/CUBE | §3.1 item 2e | Pronto para revisão |
-| [consultas-olap.md](sergio/consultas-olap.md) | As 12 consultas OLAP: revisão, correções, `CUBE`/`GROUPING SETS` e resultados | §4.3 item 3 | Pronto para revisão |
-| [comparacao-desempenho.md](sergio/comparacao-desempenho.md) | `EXPLAIN ANALYZE` OLTP × estrela × floco, com teste de escala | §4.3 item 3; Q9, Q12 | Pronto para revisão |
-| [conclusao.md](sergio/conclusao.md) | Conclusão | — | Rascunho (falta a mineração) |
+| [consultas-olap.md](sergio/consultas-olap.md) | As 12 consultas OLAP: revisão, correções, `CUBE`/`GROUPING SETS` e resultados | §4.3 item 3 | Pronto; resultados de negócio a preencher |
+| [comparacao-desempenho.md](sergio/comparacao-desempenho.md) | `EXPLAIN ANALYZE` OLTP × estrela × floco: método, roteiro de reprodução (`db/dw/04_benchmark.sql`) e teste de escala | §4.3 item 3; Q9, Q12 | Método pronto; resultados a medir |
+| [conclusao.md](sergio/conclusao.md) | Conclusão | — | Rascunho (números e mineração a preencher) |
 | [declaracao-uso-ia.md](sergio/declaracao-uso-ia.md) | Declaração de uso de IA | §6 | Rascunho (cada um completa a sua linha) |
 | [referencias.md](sergio/referencias.md) | Referências ABNT destas seções | Anexo D | Para a lista consolidada do Luiz |
 
@@ -21,6 +21,9 @@ ABNT (12 a 20 páginas no total), é montada a partir destes textos.
 - **Questões de fixação 2, 6 e 12:** os enunciados estão no documento do professor, que não está no repositório.
   Respondê-las depois de ler o enunciado. A 12 tem relação com a comparação de desempenho, cuja base está em
   `comparacao-desempenho.md`.
+- **Dados finais:** os números do relatório (totais, resultados de negócio e desempenho) ficam em aberto até o
+  seed ser definido (proposta de padrões de compra para a mineração na branch `feat/seed-padroes-mineracao`) e
+  medidos no Docker do projeto (PostgreSQL 17), seguindo `comparacao-desempenho.md`, seção 4.
 - **Mineração (Bruna):** a conclusão tem um trecho reservado para as regras do Apriori.
 - **Desconto no item de venda:** previsto no plano (`SaleItem.discountInCents`), mas ainda não existe no OLTP. Sem
   ele, `valor_liquido = valor_bruto` no DW.
