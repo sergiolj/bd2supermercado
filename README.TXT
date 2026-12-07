@@ -156,6 +156,8 @@ Popula o banco com dados semi-realistas: 20 categorias, 200 produtos, 100 fornec
 2.000 vendas distribuídas em 26 meses entre as lojas (cerca de 60% delas ligadas a um cliente),
 com histórico de preços, pagamentos, compras e perdas de estoque coerentes entre si (cada loja
 com o seu estoque).
+As cestas de compra têm padrões de associação planejados (pão + manteiga, linguiça + cerveja, macarrão +
+molho...), para a mineração com Apriori: ver docs/mineracao/README.md.
 
 ./mvnw -Pseed                (PowerShell: .\mvnw -Pseed)
 

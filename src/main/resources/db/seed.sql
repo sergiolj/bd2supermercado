@@ -25,6 +25,9 @@
 --   * O estoque NUNCA e escrito direto: so inserimos inventory_movement em ordem cronologica
 --     e o trigger mantem inventory em dia (se o seed violasse o CHECK de saldo >= 0, falharia).
 --   * Tudo-ou-nada: o bloco principal roda numa transacao so; se algo falhar, nada fica pela metade.
+--   * Padroes de compra: alem do sorteio independente de itens, 23 regras (tmp_rule) fazem um produto "puxar"
+--     outro na mesma cesta (pao -> manteiga, linguica -> cerveja, macarrao -> molho...), para a mineracao com
+--     Apriori encontrar associacoes com sentido. Detalhes e resultados esperados em docs/mineracao/README.md.
 --
 -- Premissas de negocio (as mesmas do SaleService):
 --   * Multi-loja: catalogo (categoria, produto, preco) e fornecedores sao da rede. Cada loja tem os seus
@@ -119,6 +122,29 @@ CREATE OR REPLACE FUNCTION pg_temp.fn_normal() RETURNS double precision AS $$
     SELECT sqrt(-2 * ln(1 - random())) * cos(2 * pi() * random());
 $$ LANGUAGE sql VOLATILE;;
 
+-- Quantidade comprada de um item da cesta, conforme a unidade: UNIT (inteiro, cauda exponencial pelo "tamanho"
+-- tipico da categoria), KG (a granel, de ~100 g a 4 kg), LITER, GRAM e MILLILITER. Bebidas as vezes saem em fardo.
+-- Usada tanto nos itens sorteados quanto nos itens puxados pelos padroes de compra (tmp_rule).
+CREATE OR REPLACE FUNCTION pg_temp.fn_qty(unit text, qty_k numeric, cat_idx int) RETURNS numeric AS $$
+DECLARE
+    q numeric(12,3);
+BEGIN
+    q := CASE unit
+        WHEN 'UNIT' THEN 1 + floor(-ln(1 - random()) * qty_k)
+        WHEN 'KG' THEN round((least(0.12 - ln(1 - random()) * 0.65, 4.0))::numeric, 3)
+        WHEN 'LITER' THEN round((1 + random() * 4)::numeric, 3)
+        WHEN 'GRAM' THEN round((100 + random() * 400)::numeric, 0)
+        ELSE round((100 + random() * 900)::numeric, 0)
+    END;
+    IF unit = 'UNIT' AND cat_idx IN (9, 18) THEN
+        IF random() < 0.12 THEN
+            q := q + 5;                                 -- fardo / caixa de bebida
+        END IF;
+    END IF;
+    RETURN q;
+END;
+$$ LANGUAGE plpgsql VOLATILE;;
+
 -- Arredonda para um preco de varejo "com cara de preco": termina em ,x9 / ,x0 (em centavos).
 CREATE OR REPLACE FUNCTION pg_temp.fn_retail_price(cents numeric) RETURNS bigint AS $$
     SELECT greatest(
@@ -184,6 +210,7 @@ DECLARE
     v_cost         bigint;
     v_expires      date;
     v_nitems       int;
+    v_rule         record;                               -- padrao de compra da vez (tmp_rule)
 BEGIN
     -- ---- Guarda de idempotencia -----------------------------------------------------------
     IF EXISTS (SELECT 1 FROM supplier)
@@ -928,6 +955,64 @@ ORDER BY t.n;
     CREATE TEMP TABLE tmp_pick ON COMMIT DROP AS
         SELECT n, id, name, unit, cat_idx, qty_k, weight FROM tmp_prod ORDER BY n;
 
+    -- Padroes de compra (regras de associacao) para a mineracao com Apriori (ver docs/mineracao/README.md).
+    -- Depois de sortear a cesta, cada regra e testada na ordem de n: se a cesta tem o antecedente e ainda nao tem o
+    -- consequente, o consequente entra com a probabilidade prob. A ordem permite encadear (queijo coalho puxa
+    -- linguica, que puxa cerveja). Sem isso os itens de uma cesta sao independentes e o Apriori so encontra
+    -- associacoes fracas, causadas pelo tamanho da cesta.
+    CREATE TEMP TABLE tmp_rule (
+        n              int PRIMARY KEY,
+        tema           text NOT NULL,
+        antecedent     text NOT NULL,
+        consequent     text NOT NULL,
+        prob           double precision NOT NULL,
+        antecedent_id  bigint,
+        consequent_id  bigint,
+        unit           text,
+        cat_idx        int,
+        qty_k          numeric
+    ) ON COMMIT DROP;
+    -- Temas entre categorias diferentes (rendem regras no Apriori por categoria) e dentro da mesma categoria
+    -- (rendem regras so no Apriori por produto).
+    INSERT INTO tmp_rule (n, tema, antecedent, consequent, prob) VALUES
+        -- cafe da manha: Padaria -> Laticinios; Mercearia -> Laticinios
+        ( 1, 'cafe da manha', 'Pão Francês',                'Manteiga com Sal 200g',            0.70),
+        ( 2, 'cafe da manha', 'Pão Francês',                'Leite Integral 1L',                0.55),
+        ( 3, 'cafe da manha', 'Pão de Forma Tradicional',   'Margarina Cremosa 500g',           0.70),
+        ( 4, 'cafe da manha', 'Pão de Forma Tradicional',   'Requeijão Cremoso 200g',           0.50),
+        ( 5, 'cafe da manha', 'Café Torrado e Moído 500g',  'Leite Integral 1L',                0.55),
+        -- macarronada: Massas -> Molhos; Massas -> Carnes
+        ( 6, 'macarronada',   'Macarrão Espaguete 500g',    'Molho de Tomate 300g',             0.80),
+        ( 7, 'macarronada',   'Macarrão Parafuso 500g',     'Molho de Tomate 300g',             0.75),
+        ( 8, 'macarronada',   'Macarrão Espaguete 500g',    'Carne Moída de Primeira',          0.45),
+        -- churrasco: Laticinios -> Carnes; Carnes -> Bebidas Alcoolicas; Carnes -> Massas (farofa)
+        ( 9, 'churrasco',     'Queijo Coalho 400g',         'Linguiça Toscana',                 0.70),
+        (10, 'churrasco',     'Linguiça Toscana',           'Cerveja Pilsen Lata 350ml',        0.75),
+        (11, 'churrasco',     'Costela Bovina',             'Cerveja Pilsen Lata 350ml',        0.70),
+        (12, 'churrasco',     'Contra-Filé Bovino',         'Cerveja Pilsen Garrafa 600ml',     0.65),
+        (13, 'churrasco',     'Alcatra em Bifes',           'Cerveja Long Neck 330ml',          0.60),
+        (14, 'churrasco',     'Linguiça Toscana',           'Farofa Pronta 500g',               0.55),
+        -- lanche: Bebidas -> Doces e Salgadinhos
+        (15, 'lanche',        'Refrigerante Cola 2L',       'Salgadinho de Milho 100g',         0.65),
+        (16, 'lanche',        'Refrigerante Guaraná 2L',    'Chocolate Classic ao Leite',       0.55),
+        (17, 'lanche',        'Refrigerante Lata 350ml',    'Salgadinho de Milho 100g',         0.55),
+        -- mesma categoria (so aparecem no Apriori por produto)
+        (18, 'basico',        'Arroz Branco Tipo 1 5kg',    'Feijão Carioca 1kg',               0.55),
+        (19, 'bebe',          'Fralda Descartável M 36un',  'Lenço Umedecido 100un',            0.55),
+        (20, 'bebe',          'Fralda Descartável G 32un',  'Lenço Umedecido 100un',            0.55),
+        (21, 'lavanderia',    'Sabão em Pó 1,6kg',          'Amaciante 2L',                     0.50),
+        (22, 'cabelo',        'Shampoo 350ml',              'Condicionador 350ml',              0.60),
+        (23, 'pet',           'Ração para Gatos 1kg',       'Areia Higiênica para Gatos 4kg',   0.50);
+    UPDATE tmp_rule g
+       SET antecedent_id = a.id, consequent_id = c.id, unit = c.unit, cat_idx = c.cat_idx, qty_k = c.qty_k
+      FROM tmp_pick a, tmp_pick c
+     WHERE a.name = g.antecedent AND c.name = g.consequent;
+    IF EXISTS (SELECT 1 FROM tmp_rule WHERE antecedent_id IS NULL OR consequent_id IS NULL) THEN
+        RAISE EXCEPTION 'seed: produto de padrao de compra nao encontrado no catalogo: %',
+            (SELECT string_agg(antecedent || ' -> ' || consequent, ', ') FROM tmp_rule
+              WHERE antecedent_id IS NULL OR consequent_id IS NULL);
+    END IF;
+
     -- ==========================================================================================
     -- 7) Carga inicial de estoque (compras de abertura dos nao perecíveis, uma por produto em cada loja)
     --    Cobre ~cover_days da demanda esperada da loja, minimo 2 lotes da loja. Os perecíveis entram pela
@@ -1117,22 +1202,30 @@ ORDER BY t.n;
                              ELSE 1 END)
              LIMIT v_nitems
         LOOP
-            v_qty := CASE r.unit
-                WHEN 'UNIT' THEN 1 + floor(-ln(1 - random()) * r.qty_k)
-                WHEN 'KG' THEN round((least(0.12 - ln(1 - random()) * 0.65, 4.0))::numeric, 3)
-                WHEN 'LITER' THEN round((1 + random() * 4)::numeric, 3)
-                WHEN 'GRAM' THEN round((100 + random() * 400)::numeric, 0)
-                ELSE round((100 + random() * 900)::numeric, 0)
-            END;
-            IF r.unit = 'UNIT' AND r.cat_idx IN (9, 18) AND random() < 0.12 THEN
-                v_qty := v_qty + 5;                         -- fardo / caixa de bebida
-            END IF;
+            v_qty := pg_temp.fn_qty(r.unit, r.qty_k, r.cat_idx);
             -- preco vigente no momento da venda
             v_price := (SELECT cents FROM tmp_price
                          WHERE product_id = r.id AND valid_from <= slot.ts
                          ORDER BY valid_from DESC LIMIT 1);
             INSERT INTO tmp_basket (sale_n, store_n, product_id, sale_ts, completed, qty, unit_price)
             VALUES (slot.n, v_store_n, r.id, slot.ts, v_status = 'COMPLETED', v_qty, v_price);
+        END LOOP;
+
+        -- Padroes de compra: o antecedente na cesta "puxa" o consequente com probabilidade prob (ver tmp_rule).
+        -- O sorteio so acontece quando a regra se aplica, sempre na mesma ordem: o seed continua reproduzivel.
+        FOR v_rule IN SELECT * FROM tmp_rule ORDER BY n LOOP
+            IF EXISTS (SELECT 1 FROM tmp_basket WHERE sale_n = slot.n AND product_id = v_rule.antecedent_id)
+               AND NOT EXISTS (SELECT 1 FROM tmp_basket WHERE sale_n = slot.n AND product_id = v_rule.consequent_id)
+            THEN
+                IF random() < v_rule.prob THEN
+                    v_qty := pg_temp.fn_qty(v_rule.unit, v_rule.qty_k, v_rule.cat_idx);
+                    v_price := (SELECT cents FROM tmp_price
+                                 WHERE product_id = v_rule.consequent_id AND valid_from <= slot.ts
+                                 ORDER BY valid_from DESC LIMIT 1);
+                    INSERT INTO tmp_basket (sale_n, store_n, product_id, sale_ts, completed, qty, unit_price)
+                    VALUES (slot.n, v_store_n, v_rule.consequent_id, slot.ts, v_status = 'COMPLETED', v_qty, v_price);
+                END IF;
+            END IF;
         END LOOP;
     END LOOP;
 
